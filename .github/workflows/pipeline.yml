@@ -1,0 +1,45 @@
+name: taxi-pipeline
+
+# Runs the PySpark job on GitHub's free runners (≈7 GB RAM, plenty for
+# Spark local mode), then loads the small result tables into Postgres.
+on:
+  workflow_dispatch:        # lets you run it manually from the Actions tab
+    inputs:
+      month:
+        description: "Month to process (YYYY-MM)"
+        required: false
+        default: "2024-01"
+  schedule:
+    - cron: "0 6 1 * *"     # 06:00 UTC on the 1st of each month
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java (Spark needs a JVM)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run PySpark job
+        env:
+          PIPELINE_MONTH: ${{ github.event.inputs.month || '2024-01' }}
+        run: python pipeline/spark_job.py "$PIPELINE_MONTH"
+
+      - name: Load results into Postgres
+        env:
+          PIPELINE_MONTH: ${{ github.event.inputs.month || '2024-01' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python pipeline/load_to_db.py "$PIPELINE_MONTH"
